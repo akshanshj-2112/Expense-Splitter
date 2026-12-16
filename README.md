@@ -9,8 +9,7 @@ A full-stack, mobile-friendly web application that tracks shared group expenses 
 > **Note for first-time visitors:** The backend runs on Render's free tier, which puts the server to sleep after 15 minutes of inactivity. If your very first sign-in takes **30–50 seconds**, the server is just waking up—every click after that will be instant.
 
 ---
-
-## Explain It Like I'm 5: What Does This App Do?
+What Does This App Do?
 
 Imagine you and 3 friends go on a weekend trip:
 * **Alice** pays ₹1,200 for the cab.
