@@ -1,47 +1,91 @@
 # Expense Splitter
 
-**A full-stack, polyglot financial ledger and debt-minimization platform combining a React/Vite client, a FastAPI backend, a cloud PostgreSQL database (Supabase), and a compiled C++20 Bitmask Dynamic Programming optimization engine.**
+A full-stack, polyglot financial ledger and debt-minimization platform built with **React/Vite**, **FastAPI**, **Supabase (PostgreSQL)**, and a compiled **C++20 Bitmask Dynamic Programming** optimization engine.
 
-| Resource | Endpoint | Hosting / Runtime |
+Designed for real-world group expenses, it pairs frictionless entry and visual clarity with strict mathematical guarantees: **zero floating-point rounding drift** and the **provably minimum number of settlement transfers**.
+
+---
+
+## Live Deployment
+
+| Service | Live Endpoint | Infrastructure |
 | :--- | :--- | :--- |
-| **Production Web App** | [expense-splitter-dusky-seven.vercel.app](https://expense-splitter-dusky-seven.vercel.app) | Vercel (Global Edge CDN, Vite SPA) |
-| **API & Health Check** | [expense-splitter-4678.onrender.com](https://expense-splitter-4678.onrender.com) | Render (Dockerized `python:3.12-slim` + Linux `g++` binary) |
-| **Persistence Layer** | Managed PostgreSQL | Supabase |
+| **Web Application** | [expense-splitter-dusky-seven.vercel.app](https://expense-splitter-dusky-seven.vercel.app) | Vercel Global Edge CDN (Vite SPA) |
+| **Backend API** | [expense-splitter-4678.onrender.com](https://expense-splitter-4678.onrender.com) | Render Docker Container (`python:3.12-slim` + Linux `g++`) |
+| **Database** | Managed PostgreSQL | Supabase Cloud |
 
-> **Infrastructure Note (Cold Starts):** The backend is hosted on Render's free tier, which suspends idle containers after 15 minutes of inactivity. The initial API request after an idle window incurs a ~30–50 second container spin-up latency; subsequent requests execute in milliseconds.
-
----
-
-## 1. Problem Statement & Engineering Goals
-
-Most shared-expense calculators fail along two technical axes: **accounting precision** and **settlement optimality**.
-
-1. **Floating-Point Accounting Drift:** Standard IEEE 754 binary floating-point types cannot represent base-10 fractions like `0.1` or `100 / 3` exactly. Across multi-party bills and edits, rounding errors accumulate until the ledger violates conservation of money ($\sum \text{net balances} \neq 0$).
-2. **Suboptimal Debt Settlement:** Simplifying a group's mutual debts into the *strictly minimum* number of transfers is an NP-hard combinatorial optimization problem. Naive greedy algorithms (matching the largest debtor to the largest creditor) frequently generate unnecessary extra transactions whenever a group contains disjoint zero-sum subgroups.
-
-**Expense Splitter** addresses both problems by enforcing **fixed-point integer arithmetic (paise-level accounting)** across the persistence and API layers, and offloading debt simplification to a **native C++20 Bitmask DP solver** compiled directly inside the Linux deployment container.
+> **Cold-Start Notice:** The API runs on Render's free tier, which suspends idle containers after 15 minutes of inactivity. If your first request after an idle period takes **30–50 seconds**, the container is waking up—every subsequent request executes in milliseconds.
 
 ---
 
-## 2. System Architecture
+## Why Expense Splitter?
 
-The application follows a decoupled three-tier architecture with a polyglot compute boundary between Python (I/O, validation, auth, and HTTP orchestration) and C++20 (CPU-bound combinatorial optimization).
+Most expense-splitting apps look simple on the surface, yet break down on two classic software engineering challenges: **accounting precision** and **settlement optimality**.
+
+### 1. Eliminating Floating-Point Drift ("Ghost Paise")
+Standard IEEE 754 floating-point math cannot represent base-10 decimals like `0.1` or `100 / 3` cleanly (`0.1 + 0.2 = 0.30000000000000004`). Across dozens of multi-person bills, edits, and deletions, tiny rounding errors silently accumulate until total money owed no longer equals total money paid.
+
+**Expense Splitter** enforces **fixed-point integer arithmetic** throughout the entire backend. Every rupee is represented in exact integer paise (`₹1.00 = 100 paise`), guaranteeing conservation of money down to the final paisa.
+
+### 2. Eliminating Redundant Payments
+Suppose four people finish a trip with these net balances:
+
+* **Alice:** `+₹500` (owed ₹500)
+* **Bob:** `-₹500` (owes ₹500)
+* **Charlie:** `+₹200` (owed ₹200)
+* **Dave:** `-₹200` (owes ₹200)
+
+An obvious split takes just **2 transfers** (`Bob → Alice ₹500` and `Dave → Charlie ₹200`). Now imagine slightly different balances where subgroups cancel out quietly inside a larger 8-person trip.
+
+Standard greedy algorithms—which repeatedly match the largest debtor to the largest creditor—often cross-wire independent subgroups and produce extra unnecessary transfers. **Expense Splitter** solves the exact combinatorial optimization problem using a native **C++20 Bitmask DP engine**, guaranteeing the mathematically smallest possible number of transactions.
+
+---
+
+## Core Engineering Innovations
+
+### 1. Interactive SVG Debt Flow Graph
+
+Reading a long table of pairwise balances forces users to mentally reconstruct who pays whom. To make settlements immediately legible, the frontend renders an **interactive, directed SVG Debt Graph** directly from the C++20 solver's minimized output.
+
+* **Zero Heavy Charting Dependencies:** Rather than shipping a multi-megabyte visualization library, the graph is engineered directly in React (`BalancesAndGraph.jsx`) using native scalable vector graphics (`<svg>`). This keeps the frontend bundle lightweight and ensures razor-sharp rendering on both mobile and desktop screens.
+* **Direct Topological Clarity:** Participants are plotted as clean nodes with directed edges and exact rupee transfer labels, transforming a raw set of ledger rows into an intuitive visual money flow.
+* **Reactive Ground-Truth Sync:** Whenever a user adds, edits, or deletes an expense, the backend recomputes net balances, runs the C++20 optimizer, and updates the graph topology immediately—ensuring the visual state never drifts out of sync with the underlying ledger.
+
+---
+
+### 2. Natural Language Expense Parser (NLP)
+
+Recording shared bills in real time—at a restaurant table, in a cab, or at a hostel—fails when users are forced through tedious multi-step forms and dropdown menus. To remove that friction, **Expense Splitter** incorporates a **Natural Language Expense Parser** that converts casual, human-written sentences directly into structured ledger entries.
+
+* **Conversational Input to Structured Ledger Data:** Users can enter expenses the way they naturally speak or text—for example:
+  > *"Dinner 1800 paid by Alice split between Alice, Bob, and Charlie"*  
+  > *"Airport cab 650 paid by Rahul"*
+* **Deterministic Normalization Pipeline:** The parser extracts key entities from raw text—**expense description**, **monetary amount**, **payer**, and **participating members**—and maps them cleanly into structured API payloads before validation.
+* **Strict Accounting Safety Net:** Natural language handles the human UX layer, while the backend still enforces strict schema validation and exact integer-paise conversion. Ambiguous inputs never corrupt the ledger, combining conversational speed with financial-grade precision.
+
+---
+
+## System Architecture
+
+The platform uses a clean, decoupled **three-tier architecture** with a **polyglot compute boundary** separating web I/O (Python) from CPU-bound combinatorial search (C++20).
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                         CLIENT TIER (Vercel CDN)                        │
-│  React + Vite SPA  ·  Mobile-Responsive UI  ·  Interactive SVG Graph    │
-│  Environment-aware API routing via VITE_API_URL                         │
+│                                                                         │
+│   React + Vite SPA · Mobile-Responsive UI · Interactive SVG Graph       │
+│   Natural Language Expense Input · Environment-Aware API Routing        │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │ HTTPS / JSON (CORS-Allowlisted)
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                   APPLICATION TIER (Render · Docker)                    │
+│                                                                         │
 │  ┌───────────────────────────────────────────────────────────────────┐  │
 │  │  FastAPI + Uvicorn (Python 3.12)                                  │  │
-│  │  · Pydantic request/response validation                           │  │
-│  │  · Fixed-point integer paise ledger calculation                   │  │
-│  │  · Authentication, Group management, & full Expense CRUD          │  │
+│  │  · Pydantic schema validation & auth handling                     │  │
+│  │  · Full Expense CRUD (Create, Edit, Delete)                       │  │
+│  │  · Fixed-point integer paise ledger engine                        │  │
 │  └──────────────────┬─────────────────────────────┬──────────────────┘  │
 │                     │ Subprocess IPC (stdin/stdout)                     │
 │                     ▼                             │                     │
@@ -51,103 +95,134 @@ The application follows a decoupled three-tier architecture with a polyglot comp
 │  │  Exact Bitmask DP Settlement Engine│           │                     │
 │  └────────────────────────────────────┘           │                     │
 └───────────────────────────────────────────────────┼─────────────────────┘
-                                                    │ HTTPS (Service Credentials)
+                                                    │ HTTPS (Service Key)
                                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                       DATA TIER (Supabase Cloud)                        │
-│  Managed PostgreSQL · Users, Groups, Memberships, & Expense Splits      │
+│                                                                         │
+│   Managed PostgreSQL · Users, Groups, Memberships, & Expense Splits     │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Request Lifecycle & Security Boundaries
-* **Zero Direct Database Exposure:** The React client never holds database keys or queries Supabase directly. All reads and writes pass through FastAPI, which holds `SUPABASE_URL` and `SUPABASE_KEY` strictly as server-side environment variables.
-* **Strict CORS Enforcement:** Cross-Origin Resource Sharing (`CORSMiddleware`) dynamically restricts API access to `http://localhost:5173` (local development) and the explicit `FRONTEND_URL` environment variable in production.
-* **Stateful Consistency on Mutations:** Any expense creation, edit, or deletion immediately updates the underlying ledger records and recomputes net balances and optimal settlement edges from ground truth—eliminating stale cached balances.
+### Security & Consistency Boundaries
+
+* **Strict Secret Isolation:** The browser never communicates with Supabase directly and never sees database credentials. All database operations route through FastAPI using server-side environment variables (`SUPABASE_URL`, `SUPABASE_KEY`).
+* **Dynamic CORS Allowlisting:** `CORSMiddleware` strictly limits cross-origin requests to local development (`http://localhost:5173`) and the production frontend origin defined in `FRONTEND_URL`.
+* **Derived-State Consistency:** Balances and settlement edges are always recomputed deterministically from persisted ledger records after any create, edit, or delete operation—preventing stale cache bugs.
 
 ---
 
-## 3. Core Algorithmic & Mathematical Design
+## Algorithmic & Mathematical Deep Dive
 
-### A. Zero-Drift Fixed-Point Ledger (Integer Paise Accounting)
-Binary floating-point arithmetic introduces silent representation errors (e.g., `0.1 + 0.2 = 0.30000000000000004`). In a financial ledger, this causes totals to drift by ₹0.01–₹0.02 across uneven splits.
+### 1. Fixed-Point Paise Accounting
 
-* **Representation:** All monetary values are converted at the API boundary into exact **64-bit integer paise** (`₹1.00 = 100 paise`).
-* **Deterministic Remainder Allocation:** When an amount $A$ (in paise) is split equally among $n$ participants, each participant receives $\lfloor A / n \rfloor$, and the remainder $r = A \bmod n$ is distributed deterministically (1 paisa each to the first $r$ participants). For example, splitting ₹100.00 (10,000 paise) three ways yields exact shares of `3334`, `3333`, and `3333` paise (`₹33.34`, `₹33.33`, `₹33.33`).
-* **Ledger Invariant:** Every transaction preserves the zero-sum conservation invariant:
-  $$\sum_{i=1}^{N} b_i = 0$$
-  where $b_i \in \mathbb{Z}$ is the net balance (total paid minus total owed) of participant $i$.
+Every monetary input is converted immediately at the API boundary into a **64-bit integer** representing paise:
 
-### B. Exact Debt Minimization via C++20 Bitmask DP
+$$\text{Amount}_{\text{paise}} = \text{round}(\text{Amount}_{\text{INR}} \times 100)$$
+
+When an expense of $A$ paise is split equally among $n$ participants:
+
+* Base share per person: $q = \lfloor A / n \rfloor$
+* Remainder paise: $r = A \bmod n$
+* Deterministic allocation: the first $r$ participants receive $q + 1$ paise, and the remaining $n - r$ participants receive $q$ paise.
+
+**Worked Example:** Splitting **₹100.00** (`10,000` paise) among 3 people yields exact shares of **`3334`**, **`3333`**, and **`3333`** paise (`₹33.34`, `₹33.33`, `₹33.33`).
+
+Sum of shares: `3334 + 3333 + 3333 = 10,000` paise (`₹100.00` exact). Across every group and every mutation, the ledger strictly preserves the zero-sum invariant:
+
+$$\sum_{i=1}^{N} b_i = 0$$
+
+---
+
+### 2. Exact Debt Minimization via C++20 Bitmask DP
 
 #### Problem Formulation
-Given a set of $K$ participants with non-zero net balances $B = \{b_0, b_1, \dots, b_{K-1}\}$ such that $\sum b_i = 0$, find a directed set of transfers $(u \to v, w)$ that brings every participant's balance to $0$ using the **minimum possible number of edges**.
+Given $K$ participants with non-zero net balances $B = \{b_0, b_1, \dots, b_{K-1}\}$ where $\sum_{i=0}^{K-1} b_i = 0$, find a set of directed transfers $(u \to v, w)$ that clears all balances using the **strictly minimum number of transactions**.
 
-#### Why Greedy Algorithms Are Suboptimal
-A standard greedy heuristic settles the largest debtor against the largest creditor in $O(K \log K)$ time, guaranteeing at most $K - 1$ transactions. However, whenever the participants can be partitioned into $M > 1$ disjoint subsets that each sum to zero independently, the optimal solution requires only **$K - M$** transactions—which greedy matching routinely misses by bridging independent subgroups.
+#### Core Mathematical Insight
+Any connected zero-sum group of $s$ people can always be settled in at most $s - 1$ transactions (each transfer fully settles at least one person, except the final transfer which settles the last two simultaneously).
 
-#### Bitmask Dynamic Programming Formulation
-Any connected zero-sum subset of size $s$ requires $s - 1$ internal transactions to clear. Therefore, minimizing total transactions is mathematically equivalent to **maximizing the number of disjoint zero-sum subsets** $M$ partitioning the $K$ non-zero balances:
+Therefore, if the $K$ participants can be partitioned into $M$ disjoint subsets that each sum to zero independently, the total transactions required drops from $K - 1$ to:
 
 $$\text{MinTransactions}(B) = K - M_{\max}$$
 
-Using a bitmask $S \in \{0, \dots, 2^K - 1\}$ to represent subsets of active participants:
-1. **Subset Sum Precomputation:** Compute $\text{sum}[S] = \sum_{i \in S} b_i$ in $O(2^K)$ time using least-significant-bit decomposition.
-2. **Optimal Partition Recurrence:** Define $dp[S]$ as the maximum number of disjoint zero-sum subsets contained within mask $S$:
+Finding the fewest transfers is mathematically equivalent to **maximizing the number of disjoint zero-sum subsets $M_{\max}$**.
+
+#### Dynamic Programming Formulation
+Represent any subset of the $K$ non-zero participants as a $K$-bit integer mask $S \in \{0, \dots, 2^K - 1\}$:
+
+1. **Subset Sum Precomputation — $O(2^K)$:**  
+   Compute $\text{sum}[S] = \sum_{i \in S} b_i$ in constant time per state by stripping the lowest set bit.
+
+2. **Optimal Partition Recurrence — $O(K \cdot 2^K)$:**  
+   Let $dp[S]$ denote the maximum number of disjoint zero-sum subsets achievable within mask $S$:
    $$dp[S] = \begin{cases} \max_{i \in S} \big(dp[S \setminus \{i\}]\big) + \mathbb{I}[\text{sum}[S] = 0], & \text{if } S \neq \emptyset \\ 0, & \text{if } S = \emptyset \end{cases}$$
-3. **Path Reconstruction & Transfer Generation:** Backtrack through parent pointers to extract the $M_{\max}$ minimal zero-sum components. Within each minimal component of size $s$, settle balances linearly in exactly $s - 1$ transfers.
 
-#### Complexity & Polyglot Execution Trade-off
-* **Time Complexity:** $O(K \cdot 2^K)$ over non-zero balance participants $K$ (space complexity: $O(2^K)$).
-* **Why C++20 Instead of Python:** Pure Python's bytecode interpreter overhead makes $2^K$ state transitions sluggish as $K$ grows. Compiling `solver.cpp` with `g++ -O3 -std=c++20` executes bitwise transitions in native CPU registers—clearing typical group sizes ($K \le 18$) in sub-millisecond time while keeping the web layer clean and expressive in Python.
+3. **Backtracking & Edge Emission:**  
+   Reconstruct the optimal partition into $M_{\max}$ minimal zero-sum components. Within each component of size $s$, settle balances linearly in exactly $s - 1$ transfers.
+
+#### Complexity & Polyglot Engineering Trade-off
+
+| Dimension | Detail |
+| :--- | :--- |
+| **Time Complexity** | $O(K \cdot 2^K)$ over participants $K$ with non-zero balances |
+| **Space Complexity** | $O(2^K)$ |
+| **Execution Engine** | Native C++20 binary compiled with `g++ -O3 -std=c++20` |
+| **Why C++20 over Python?** | Python's interpreted loop overhead degrades rapidly across $2^K$ bitmask transitions. Native C++ executes bitwise transitions directly in CPU registers, solving typical group sizes ($K \le 18$) in sub-millisecond time while keeping the web API clean and maintainable in Python. |
+| **Scaling Ceiling** | Exact Bitmask DP excels for practical trip, hostel, and dinner groups ($K \le 18$). For very large enterprise ledgers ($K > 20$), an $O(K \log K)$ priority-queue greedy fallback bounds tail latency cleanly. |
 
 ---
 
-## 4. Key Architectural Decisions (ADR Summary)
+## Key Architectural Decisions
 
-| Layer | Technology / Pattern | Rationale & Trade-offs |
+| Area | Choice | Engineering Rationale |
 | :--- | :--- | :--- |
-| **Optimization Engine** | **C++20 Binary (`-O3`) via Subprocess** | Provides native execution speed and predictable memory layout for Bitmask DP without introducing C-extension build fragility (`pybind11`/`ctypes`) into the Python package tree. |
-| **Backend Runtime** | **FastAPI + Uvicorn (Python 3.12)** | Automatic OpenAPI schema generation, strict Pydantic input validation, and clean async HTTP handling with minimal boilerplate. |
-| **Frontend Visualization** | **Custom SVG Debt Graph (React)** | Renders directed settlement flows directly in the DOM with zero heavy charting-library bundle bloat, maintaining crisp vector scaling on mobile viewports. |
-| **Cross-Platform Deployment** | **Docker (`python:3.12-slim`) on Render** | Eliminates host-architecture mismatches (Apple Silicon `arm64` macOS binaries cannot execute on cloud Linux `x86_64` servers) by compiling `solver.cpp` cleanly inside the image build step. |
-| **Environment Routing** | **`VITE_API_URL` + `FRONTEND_URL`** | Allows identical source code to run seamlessly in local development (`127.0.0.1:8000` / `localhost:5173`) and cloud production (Render / Vercel) without code edits. |
+| **Solver Integration** | Compiled C++20 binary via Subprocess IPC | Delivers native `-O3` performance with clean process isolation and zero C-extension packaging fragility (`pybind11`/`ctypes`) across OS upgrades. |
+| **Backend Framework** | FastAPI + Uvicorn (Python 3.12) | Enforces runtime type safety via Pydantic, generates live OpenAPI docs automatically, and keeps I/O orchestration concise. |
+| **Cross-Platform Builds** | Docker (`python:3.12-slim`) on Render | A binary compiled on macOS (`arm64`) cannot run on cloud Linux (`x86_64`). The `Dockerfile` installs `g++` and compiles `solver.cpp` natively for the target Linux container during deployment. |
+| **Frontend Bundling** | React + Vite on Vercel | Instant HMR locally and aggressively optimized static production bundles deployed over Vercel's Edge CDN. |
+| **Environment Routing** | `VITE_API_URL` & `FRONTEND_URL` | Enables identical source code to switch seamlessly between local development (`127.0.0.1:8000`) and cloud production with zero code changes. |
 
 ---
 
-## 5. Repository Structure
+## Project Structure
 
 ```text
 Expense-Splitter/
-├── README.md                                  # System architecture, math, & setup documentation
+├── README.md                                  # Architecture, innovations, math deep dive, & setup guide
+│
 ├── backend/                                   # FastAPI service, C++20 solver, tests, & Docker config
 │   ├── Dockerfile                             # Linux container build: installs g++, compiles solver.cpp, starts Uvicorn
-│   ├── main.py                                # REST API endpoints, CORS middleware, ledger logic, & solver IPC bridge
-│   ├── solver.cpp                             # C++20 Bitmask DP debt-minimization engine
-│   ├── requirements.txt                       # Pinned Python runtime dependencies
-│   ├── test_*.py                              # Automated pytest suite verifying ledger invariants & solver accuracy
+│   ├── main.py                                # REST API endpoints, CORS config, paise ledger engine, & solver bridge
+│   ├── solver.cpp                             # C++20 Bitmask DP debt-minimization solver
+│   ├── requirements.txt                       # Python runtime dependencies
+│   ├── test_*.py                              # Automated pytest suite for ledger invariants & solver optimality
 │   └── .env                                   # Local environment secrets (gitignored)
+│
 └── frontend/                                  # React + Vite single-page application
     ├── index.html                             # SPA root document
-    ├── package.json                           # Frontend dependencies & Vite build scripts
-    ├── vite.config.js                         # Bundler configuration
+    ├── package.json                           # Frontend dependencies & build scripts
+    ├── vite.config.js                         # Vite bundler configuration
     └── src/
-        ├── main.jsx                           # React DOM mount point
-        ├── App.jsx                            # Auth flow, session state, group switcher, & API integration
+        ├── main.jsx                           # React DOM entry point
+        ├── App.jsx                            # Authentication flow, group workspace, & session management
         └── components/
-            ├── ExpenseSection.jsx             # Expense creation, inline editing, deletion, & split validation
-            └── BalancesAndGraph.jsx           # Net balance breakdown, minimal settlements, & SVG Debt Graph
+            ├── ExpenseSection.jsx             # Expense creation (form + NLP), inline editing, & deletion
+            └── BalancesAndGraph.jsx           # Net balance summary, minimal transfers, & SVG Debt Flow Graph
 ```
 
 ---
 
-## 6. Verification & Automated Testing
+## Automated Testing & Verification
 
-Backend correctness is enforced via an automated `pytest` suite covering:
-* **Zero-Drift Arithmetic Invariants:** Confirms uneven multi-way splits distribute remainder paise deterministically with zero rounding loss.
-* **Mutation Consistency:** Verifies that adding, editing, and deleting expenses leaves net balances strictly equal to zero in aggregate.
-* **C++ Solver Optimality:** Validates exact minimum-edge partitioning on edge cases including disjoint zero-sum subgroups, already-settled groups, single-payer groups, and complex cyclic debts.
+Backend financial logic and solver correctness are verified with an automated **`pytest`** suite covering:
 
-Run the full verification suite locally:
+* **Zero-Drift Remainder Distribution:** Confirms uneven multi-way splits allocate remainder paise deterministically with zero rounding loss.
+* **CRUD Conservation Invariants:** Verifies that adding, editing, and deleting expenses consistently preserves $\sum b_i = 0$.
+* **Exact Solver Optimality:** Tests the compiled C++20 binary against disjoint zero-sum subgroups, cyclic debt chains, single-payer trips, and already-settled ledgers.
+
+Run the suite locally:
+
 ```bash
 cd backend
 pytest -v
@@ -155,11 +230,13 @@ pytest -v
 
 ---
 
-## 7. Local Development Setup
+## Local Development Setup
 
 ### Prerequisites
-* **Python 3.12+**, **Node.js 18+**, and a **C++20-compliant compiler (`g++` or `clang++`)**
-* A configured **Supabase** project (URL + Service Key)
+* **Python 3.12+**
+* **Node.js 18+**
+* **C++20-compliant compiler** (`g++` or `clang++`)
+* A configured **Supabase** project (`SUPABASE_URL` and `SUPABASE_KEY`)
 
 ### 1. Clone the Repository
 ```bash
@@ -167,59 +244,49 @@ git clone [https://github.com/akshanshj-2112/Expense-Splitter.git](https://githu
 cd Expense-Splitter
 ```
 
-### 2. Configure & Run the Backend
+### 2. Start the Backend (FastAPI + C++20 Solver)
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Compile the C++20 optimization binary for your local OS/architecture
+# Compile the C++20 debt solver natively for your machine
 g++ -O3 -std=c++20 solver.cpp -o solver
 
-# Configure local environment variables
+# Add your local Supabase credentials to backend/.env
 cat <<EOF> .env
 SUPABASE_URL=your_supabase_project_url
 SUPABASE_KEY=your_supabase_service_key
 EOF
 
-# Start the FastAPI server ([http://127.0.0.1:8000](http://127.0.0.1:8000))
+# Launch the API at [http://127.0.0.1:8000](http://127.0.0.1:8000)
 uvicorn main:app --reload
 ```
 
-### 3. Configure & Run the Frontend
-In a separate terminal:
+### 3. Start the Frontend (React + Vite)
+Open a second terminal:
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-The application will be available at `http://localhost:5173` and automatically falls back to `http://127.0.0.1:8000` when `VITE_API_URL` is unset.
+
+Open `http://localhost:5173` in your browser. When `VITE_API_URL` is unset, the client automatically targets `http://127.0.0.1:8000`.
 
 ---
 
-## 8. Production Deployment & CI/CD Pipeline
+## Production Deployment & CI/CD
 
-Both tiers deploy automatically on every push to `main`:
+Every push to `main` triggers automated deployments across both cloud tiers:
 
 * **Backend (Render · Docker):**
   * **Root Directory:** `backend`
-  * **Build Process:** `Dockerfile` pulls `python:3.12-slim`, installs `g++`, installs Python dependencies, compiles `solver.cpp` natively for Linux (`-O3 -std=c++20`), and launches `uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}`.
-  * **Required Env Vars:** `SUPABASE_URL`, `SUPABASE_KEY`, `FRONTEND_URL`.
+  * **Build Pipeline:** `Dockerfile` pulls `python:3.12-slim`, installs `g++`, installs Python dependencies, compiles `solver.cpp` (`-O3 -std=c++20`), and launches `uvicorn` on Render's assigned `$PORT`.
+  * **Environment Variables:** `SUPABASE_URL`, `SUPABASE_KEY`, `FRONTEND_URL`.
+
 * **Frontend (Vercel · Vite):**
   * **Root Directory:** `frontend`
-  * **Build Process:** Static production bundle generated by Vite and served over Vercel's Edge CDN.
-  * **Required Env Vars:** `VITE_API_URL=https://expense-splitter-4678.onrender.com`.
-
----
-
-## 9. Known Engineering Trade-offs & Roadmap
-
-### Current Scaling Boundaries
-* **Exact Solver Scaling Ceiling:** Because Bitmask DP runs in $O(K \cdot 2^K)$ time and $O(2^K)$ memory, exact solving is ideal for real-world trip/hostel groups ($K \le 20$ non-zero participants). For enterprise-scale ledgers ($K > 20$), the planned production mitigation is a hybrid threshold: execute exact Bitmask DP for $K \le 18$ and gracefully degrade to an $O(K \log K)$ priority-queue greedy settlement for larger groups.
-
-### Upcoming Milestones (Week 4)
-* **Hybrid Solver Fallback:** Automatic C++ switching between Bitmask DP ($K \le 18$) and max-heap greedy matching ($K > 18$) to guarantee bounded tail latency at any group size.
-* **UPI Deep-Links & Dynamic QR Settlement:** Generate RFC-compliant `upi://pay` URIs and scannable QR codes pre-filled with exact settlement amounts directly from minimized debt edges.
-* **Shadow / Guest Members:** Allow adding non-registered participants to a group ledger with seamless claim-on-signup merging.
-* **Stateless JWT Auth Hardening:** Harden session management with short-lived signed JWTs and refresh rotation.
+  * **Build Pipeline:** Vite compiles and minifies the React SPA and deploys it to Vercel's Edge CDN.
+  * **Environment Variables:** `VITE_API_URL=https://expense-splitter-4678.onrender.com`.
