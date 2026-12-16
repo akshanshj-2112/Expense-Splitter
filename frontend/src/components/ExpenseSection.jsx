@@ -11,6 +11,7 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
   const [expenses, setExpenses] = useState([]);
   const [loadingExpenses, setLoadingExpenses] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
+  const [editingExpenseId, setEditingExpenseId] = useState(null);
 
   // Unified input mode: "MANUAL" | "QUICK"
   const [inputMode, setInputMode] = useState("MANUAL");
@@ -44,7 +45,9 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
   }, [groupId, refreshKey]);
 
   useEffect(() => {
-    setSelectedIds(members.map((m) => m.id));
+    if (!editingExpenseId) {
+      setSelectedIds(members.map((m) => m.id));
+    }
   }, [members]);
 
   async function fetchExpenses() {
@@ -62,6 +65,7 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
 
   async function handleDeleteExpense(expenseId) {
     setDeletingId(expenseId);
+    setError("");
     try {
       const res = await fetch(`${API_URL}/groups/${groupId}/expenses/${expenseId}`, {
         method: "DELETE",
@@ -70,6 +74,9 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
         const data = await res.json();
         throw new Error(data.detail || "Could not delete expense");
       }
+      if (editingExpenseId === expenseId) {
+        handleCancelEdit();
+      }
       setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
       if (onDataChange) onDataChange();
     } catch (err) {
@@ -77,6 +84,54 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
     } finally {
       setDeletingId(null);
     }
+  }
+
+  function handleStartEdit(exp) {
+    setEditingExpenseId(exp.id);
+    setDescription(exp.description);
+    setAmountRupees((exp.total_amount_paise / 100).toFixed(2));
+    setPaidBy(exp.paid_by);
+    setSplitType(exp.split_type);
+    setError("");
+
+    const splits = exp.splits || [];
+    if (exp.split_type === "EQUAL") {
+      setSelectedIds(splits.map((s) => s.user_id));
+      setExactInputs({});
+      setPercentInputs({});
+    } else if (exp.split_type === "EXACT") {
+      const mapped = {};
+      splits.forEach((s) => {
+        mapped[s.user_id] = (s.owed_amount_paise / 100).toFixed(2);
+      });
+      setExactInputs(mapped);
+      setPercentInputs({});
+    } else if (exp.split_type === "PERCENTAGE") {
+      const mapped = {};
+      splits.forEach((s) => {
+        const pct =
+          exp.total_amount_paise > 0
+            ? (s.owed_amount_paise / exp.total_amount_paise) * 100
+            : 0;
+        mapped[s.user_id] = Number(pct.toFixed(2)).toString();
+      });
+      setPercentInputs(mapped);
+      setExactInputs({});
+    }
+
+    setInputMode("MANUAL");
+  }
+
+  function handleCancelEdit() {
+    setEditingExpenseId(null);
+    setDescription("");
+    setAmountRupees("");
+    setPaidBy(currentUser.user_id);
+    setSplitType("EQUAL");
+    setSelectedIds(members.map((m) => m.id));
+    setExactInputs({});
+    setPercentInputs({});
+    setError("");
   }
 
   function getMemberName(userId) {
@@ -152,6 +207,7 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
 
   function handleLoadIntoForm() {
     if (!parsedPreview) return;
+    setEditingExpenseId(null);
     setDescription(parsedPreview.description);
     setAmountRupees((parsedPreview.total_amount_paise / 100).toFixed(2));
     setPaidBy(parsedPreview.paid_by);
@@ -203,7 +259,7 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
     return sum + (!isNaN(val) && val > 0 ? val : 0);
   }, 0);
 
-  async function handleAddExpense(e) {
+  async function handleSaveExpense(e) {
     e.preventDefault();
     setError("");
 
@@ -248,15 +304,26 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${API_URL}/groups/${groupId}/expenses`, {
-        method: "POST",
+      const isEditing = Boolean(editingExpenseId);
+      const url = isEditing
+        ? `${API_URL}/groups/${groupId}/expenses/${editingExpenseId}`
+        : `${API_URL}/groups/${groupId}/expenses`;
+
+      const res = await fetch(url, {
+        method: isEditing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Could not add expense");
+      if (!res.ok) throw new Error(data.detail || "Could not save expense");
 
-      setExpenses((prev) => [data, ...prev]);
+      if (isEditing) {
+        setExpenses((prev) => prev.map((e) => (e.id === editingExpenseId ? data : e)));
+        setEditingExpenseId(null);
+      } else {
+        setExpenses((prev) => [data, ...prev]);
+      }
+
       if (onDataChange) onDataChange();
       setDescription("");
       setAmountRupees("");
@@ -274,10 +341,20 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
 
   return (
     <div className="space-y-6">
-      {/* --- Unified Record Expense Card --- */}
+      {/* --- Unified Record / Edit Expense Card --- */}
       <div className="bg-[#1C1815] border border-[#2E2721] rounded-2xl p-6">
         <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 className="text-lg font-serif text-[#F7F1E8]">Record Expense</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-serif text-[#F7F1E8]">
+              {editingExpenseId ? "Edit Expense" : "Record Expense"}
+            </h2>
+            {editingExpenseId && (
+              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#C9A96E]/15 text-[#DEC087] border border-[#C9A96E]/35">
+                Editing
+              </span>
+            )}
+          </div>
+
           <div className="inline-flex rounded-lg bg-[#14110F] p-0.5 border border-[#2E2721]">
             <button
               type="button"
@@ -292,7 +369,10 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
             </button>
             <button
               type="button"
-              onClick={() => setInputMode("QUICK")}
+              onClick={() => {
+                if (editingExpenseId) handleCancelEdit();
+                setInputMode("QUICK");
+              }}
               className={`px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                 inputMode === "QUICK"
                   ? "bg-[#C9A96E] text-[#14110F]"
@@ -414,7 +494,7 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
               </div>
             )}
 
-            <form onSubmit={handleAddExpense} className="space-y-4">
+            <form onSubmit={handleSaveExpense} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <input
                   type="text"
@@ -592,13 +672,28 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
                 )}
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 rounded-lg bg-[#C9A96E] hover:bg-[#D7BA82] disabled:opacity-50 text-[#14110F] font-semibold text-sm tracking-wide transition cursor-pointer"
-              >
-                {submitting ? "Saving..." : "Add Expense"}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 py-2.5 rounded-lg bg-[#C9A96E] hover:bg-[#D7BA82] disabled:opacity-50 text-[#14110F] font-semibold text-sm tracking-wide transition cursor-pointer"
+                >
+                  {submitting
+                    ? "Saving..."
+                    : editingExpenseId
+                    ? "Update Expense"
+                    : "Add Expense"}
+                </button>
+                {editingExpenseId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    className="px-4 py-2.5 rounded-lg border border-[#322B24] bg-[#14110F] hover:border-[#C9A96E]/40 text-[#D4C9BC] text-xs font-medium transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           </div>
         )}
@@ -623,12 +718,15 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
           <div className="space-y-2.5">
             {expenses.map((exp) => {
               const payerColor = getMemberColor(exp.paid_by);
+              const isBeingEdited = editingExpenseId === exp.id;
               return (
                 <div
                   key={exp.id}
-                  className={`p-4 rounded-xl border ${
+                  className={`p-4 rounded-xl border transition ${
                     exp.is_settlement
                       ? "bg-[#76B59C]/8 border-[#76B59C]/30"
+                      : isBeingEdited
+                      ? "bg-[#1C1815] border-[#C9A96E]/60"
                       : "bg-[#1C1815] border-[#2E2721]"
                   }`}
                 >
@@ -657,10 +755,20 @@ export default function ExpenseSection({ groupId, members, currentUser, refreshK
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-[#DEC087] font-mono tabular-nums">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-semibold text-[#DEC087] font-mono tabular-nums mr-1">
                         {formatRupees(exp.total_amount_paise)}
                       </span>
+                      {!exp.is_settlement && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(exp)}
+                          title="Edit entry"
+                          className="w-6 h-6 rounded-md text-xs text-[#7A7065] hover:text-[#DEC087] hover:bg-[#C9A96E]/15 transition flex items-center justify-center cursor-pointer"
+                        >
+                          ✎
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleDeleteExpense(exp.id)}

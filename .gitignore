@@ -158,3 +158,8 @@ vite.config.ts.timestamp-*
 
 .env
 __pycache__/backend/solver
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/

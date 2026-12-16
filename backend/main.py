@@ -579,3 +579,55 @@ def delete_expense(group_id: str, expense_id: str):
         raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@app.put("/groups/{group_id}/expenses/{expense_id}")
+def update_expense(group_id: str, expense_id: str, payload: CreateExpenseRequest):
+    try:
+        existing = (
+            supabase.table("expenses")
+            .select("id, is_settlement")
+            .eq("id", expense_id)
+            .eq("group_id", group_id)
+            .execute()
+        )
+        if not existing.data:
+            raise HTTPException(status_code=404, detail="Expense not found.")
+        if existing.data[0].get("is_settlement"):
+            raise HTTPException(
+                status_code=400,
+                detail="Settlement records cannot be edited; delete and re-settle instead.",
+            )
+
+        computed_splits = compute_splits(payload)
+
+        updated = (
+            supabase.table("expenses")
+            .update({
+                "description": payload.description.strip(),
+                "paid_by": payload.paid_by,
+                "total_amount_paise": payload.total_amount_paise,
+                "split_type": payload.split_type.upper(),
+            })
+            .eq("id", expense_id)
+            .eq("group_id", group_id)
+            .execute()
+        )
+
+        supabase.table("splits").delete().eq("expense_id", expense_id).execute()
+        split_rows = [
+            {
+                "expense_id": expense_id,
+                "user_id": s["user_id"],
+                "owed_amount_paise": s["owed_amount_paise"],
+            }
+            for s in computed_splits
+        ]
+        supabase.table("splits").insert(split_rows).execute()
+
+        result = updated.data[0]
+        result["splits"] = computed_splits
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
