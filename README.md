@@ -1,59 +1,178 @@
-# Expense Splitter — Project Plan
+# Expense Splitter
 
-A full-stack web application designed for IIT Roorkee hostel life (rooms, mess tables, trips, and club events) to track shared expenses, maintain live group balances, and compute a minimal set of settlement transactions.
+A full-stack, mobile-friendly web application that tracks shared group expenses and mathematically minimizes the number of payments required to settle everyone's debts down to the exact paisa.
 
----
+### Live Links
+* **Live Website (Frontend on Vercel):** https://expense-splitter-dusky-seven.vercel.app
+* **Live API Health Check (Backend on Render):** https://expense-splitter-4678.onrender.com
 
-## 1. Proposed Tech Stack
-
-* **Frontend:** React (Vite) + Tailwind CSS (clean, mobile-first UI for quick canteen/trip logging)
-* **Backend:** FastAPI (Python) with Pydantic for strict request/response validation and auto-generated OpenAPI docs
-* **Database & Auth:** PostgreSQL via Supabase (relational integrity, ACID transactions, and built-in JWT authentication)
-* **Deployment:** Vercel (Frontend) + Render (Backend) + Supabase (Database)
+> **Note for first-time visitors:** The backend runs on Render's free tier, which puts the server to sleep after 15 minutes of inactivity. If your very first sign-in takes **30–50 seconds**, the server is just waking up—every click after that will be instant.
 
 ---
 
-## 2. System & Database Design
+## Explain It Like I'm 5: What Does This App Do?
 
-All monetary values will be stored as **64-bit integers in paise** (`1 INR = 100 paise`) rather than floating-point numbers. This guarantees zero rounding drift and ensures that the sum of net balances across any group strictly equals `0`.
+Imagine you and 3 friends go on a weekend trip:
+* **Alice** pays ₹1,200 for the cab.
+* **Bob** pays ₹800 for dinner.
+* **Charlie** pays ₹400 for coffee.
+* **Dave** didn't pay for anything yet.
 
-### Core Relational Schema
-1. **`users`**: `id` (UUID, PK), `name`, `email` (unique), `upi_id` (optional, for stretch goal), `created_at`
-2. **`groups`**: `id` (UUID, PK), `name`, `created_by` (FK -> `users.id`), `created_at`
-3. **`group_members`**: `group_id` (FK -> `groups.id`), `user_id` (FK -> `users.id`), `joined_at` *(composite PK)*
-4. **`expenses`**: `id` (UUID, PK), `group_id` (FK -> `groups.id`), `paid_by` (FK -> `users.id`), `description`, `total_amount_paise` (BIGINT), `split_type` (`EQUAL` | `EXACT` | `PERCENTAGE`), `is_settlement` (BOOLEAN, default `FALSE`), `created_at`
-5. **`splits`**: `id` (UUID, PK), `expense_id` (FK -> `expenses.id` ON DELETE CASCADE), `user_id` (FK -> `users.id`), `owed_amount_paise` (BIGINT)
+At the end of the trip, instead of everyone sending 6 messy transfers back and forth and arguing over ₹0.33 rounding errors, you put every bill into **Expense Splitter**.
 
-### Key Edge-Case Handling
-* **Indivisible Equal Splits:** If ₹100 (10,000 paise) is split 3 ways, each gets `3333` paise and the remaining `1` paisa is deterministically assigned so $\sum \text{splits} \equiv \text{total\_amount\_paise}$.
-* **Atomic Writes:** Inserting an expense and its corresponding rows in `splits` will execute inside a single database transaction.
-* **Settlements as Ledger Entries:** Recording a settlement creates a special transaction (`is_settlement = TRUE`) rather than mutating historical expenses, preserving a complete audit trail.
-
----
-
-## 3. Core Algorithm: Greedy Debt Simplification
-
-To minimize the number of transfers required to settle a group:
-1. Compute the **net balance** for every member: $\text{net}[u] = \text{total\_paid}[u] - \text{total\_owed}[u]$.
-2. Partition non-zero balances into two **max-heaps**:
-   * **Creditors** ($\text{net} > 0$)
-   * **Debtors** ($\text{net} < 0$, stored by $|\text{net}|$)
-3. Repeatedly pop the largest creditor $C$ and largest debtor $D$, settle $\Delta = \min(C, D)$, record the transfer $D \rightarrow C$ of amount $\Delta$, and push any non-zero remainder back into its respective heap.
-4. **Complexity:** $O(N \log N)$ time for $N$ group members, guaranteeing at most $N - 1$ transfers.
+The app instantly figures out:
+1. Exactly how much each person is up or down (to the exact paisa, with zero rounding mistakes).
+2. The **absolute smallest number of payments** needed so everyone ends up completely even.
+3. A clean visual graph showing **who pays whom, and how much**.
 
 ---
 
-## 4. 4-Week Execution Roadmap
+## How the Whole System Works (The Restaurant Analogy)
 
-| Week | Focus Area | Key Deliverables |
-| :--- | :--- | :--- |
-| **Week 1** | **Setup, Auth & Schema** | Initialize FastAPI + React repos, configure Supabase PostgreSQL schema, implement user signup/login (JWT), and build group creation + member addition. |
-| **Week 2** | **Core Expense Engine** | Build "Add Expense" API & UI supporting Equal, Exact, and Percentage splits in integer paise; implement group ledger view with edit/delete and live net-balance calculation. |
-| **Week 3** | **Settle-Up & Mobile UX** | Implement the heap-based greedy debt-simplification endpoint, add the "Record Settlement" flow, and polish the responsive mobile UI. |
-| **Week 4** | **Testing, Stretch & Demo** | Stress-test with 3–4 friends on real hostel/canteen bills, fix edge cases, deploy live (Vercel + Render), add optional UPI deep links (`upi://pay?...`) / CSV export, and record a 2-minute demo video. |
+Think of this project like a restaurant with 4 parts working together:
+
+```text
+  [ Your Phone / Laptop ]
+             │
+             ▼
+  ┌─────────────────────────────┐
+  │   FRONTEND (React + Vite)   │  ◄── The Dining Room & Menu (Hosted on Vercel)
+  │   What you see and tap on   │      Handles buttons, forms, and the visual Debt Graph
+  └──────────────┬──────────────┘
+                 │  HTTPS API Calls (JSON)
+                 ▼
+  ┌─────────────────────────────┐
+  │   BACKEND (Python FastAPI)  │  ◄── The Waiter & Kitchen Manager (Hosted on Render)
+  │   Checks rules & routes data│      Validates splits, secures logins, talks to DB
+  └──────┬───────────────┬──────┘
+         │               │
+         ▼               ▼
+┌────────────────┐  ┌──────────────────────┐
+│ C++20 SOLVER   │  │ SUPABASE (PostgreSQL)│
+│ The Math Genius│  │ The Filing Cabinet   │
+│ Finds minimum  │  │ Permanently stores   │
+│ # of payments  │  │ users, groups, bills │
+└────────────────┘  └──────────────────────┘
+```
+
+1. **The Dining Room (`frontend/` on Vercel):** This is the website your browser loads. It draws the dark-mode ledger, forms, buttons, and debt graph. It never touches the database directly.
+2. **The Kitchen Manager (`backend/main.py` on Render):** Whenever you sign in, add an expense, edit a bill, or delete one, the frontend sends a message here. It checks the math, talks to the database, and sends back updated totals.
+3. **The Math Genius (`backend/solver.cpp`):** A tiny, super-fast C++20 program compiled inside the server. The Python backend hands it everyone's net balances, and C++ calculates the mathematically fewest possible transfers to settle the group.
+4. **The Filing Cabinet (Supabase):** A cloud PostgreSQL database that safely remembers every user, group, and expense even if the server restarts.
 
 ---
 
-## 5. Planned Stretch Goals
-* **One-Tap UPI Deep Links:** Generate `upi://pay?pa=<upi_id>&pn=<name>&am=<amount>&cu=INR` links directly on the Settle-Up screen.
-* **CSV Ledger Export:** Download a group's full expense history as a `.csv` file.
+## Project Structure (Every File Explained Simply)
+
+```text
+Expense-Splitter/
+├── README.md                              # You are here! Project guide & documentation
+├── .gitignore                             # Tells Git which secret/junk files NOT to upload (like .env & __pycache__)
+│
+├── backend/                               # The server, math engine, and tests (runs on Render)
+│   ├── main.py                            # FastAPI server: handles login, groups, expenses, balances & CORS
+│   ├── solver.cpp                         # C++20 Bitmask DP engine that finds the minimum settlement transfers
+│   ├── test_ledger.py                     # Automated pytest suite verifying zero-drift math & C++ solver accuracy
+│   ├── Dockerfile                         # Blueprint that tells Render to install g++, compile solver.cpp on Linux, & run FastAPI
+│   ├── requirements.txt                   # List of Python libraries the backend needs to install
+│   └── .env                               # (Local only, never uploaded) Secret Supabase database keys
+│
+└── frontend/                              # The website UI (runs on Vercel)
+    ├── index.html                         # The single webpage shell that loads React
+    ├── package.json                       # List of JavaScript/React packages & run scripts
+    ├── vite.config.js                     # Vite bundler configuration for fast dev & production builds
+    └── src/
+        ├── main.jsx                       # Entry point that mounts React into index.html
+        ├── App.jsx                        # Main controller: login/signup screen, group selector & overall layout
+        ├── App.css / index.css            # Styling & mobile-responsive dark ledger theme
+        └── components/
+            ├── ExpenseSection.jsx         # Add, edit, and delete group expenses (equal or custom splits)
+            └── BalancesAndGraph.jsx       # Net balance summary, minimal settlement list & interactive SVG Debt Graph
+```
+
+---
+
+## Core Engineering Highlights
+
+### 1. Zero-Drift Integer Arithmetic (Paise Accounting)
+Computers cannot represent fractions like `0.1` or `100 / 3` accurately in standard floating-point math (`0.1 + 0.2 = 0.30000000000000004`). Over dozens of group bills, floating-point math creates "ghost pennies" where totals no longer sum to zero.
+
+* **How we solve it:** Every rupee amount is converted into **exact integer paise** (`₹1.00 = 100 paise`) before any arithmetic happens.
+* Remainder paise (such as splitting ₹100 three ways into `₹33.34`, `₹33.33`, `₹33.33`) are distributed deterministically so the sum of all shares always equals the exact bill total—verified by automated tests in `backend/test_ledger.py`.
+
+### 2. Optimal Debt Simplification via C++20 Bitmask DP
+Finding the absolute minimum number of cash transfers to settle a group is an **NP-hard** problem (closely related to the Partition / Subset-Sum problem). Simple greedy algorithms work fast, but they often produce extra unnecessary transfers when a group splits cleanly into independent sub-groups.
+
+* **How we solve it:** `backend/solver.cpp` implements an exact **Bitmask Dynamic Programming** algorithm ($O(3^N)$ / $O(N \cdot 2^N)$ over non-zero net-balance participants) to find the maximum number of zero-sum subsets.
+* If $K$ people have non-zero balances and can be partitioned into $M$ independent zero-sum subsets, the mathematically minimum number of transactions is guaranteed to be **$K - M$**.
+* Compiled with `g++ -O3 -std=c++20` inside the Linux container and invoked cleanly by FastAPI via `subprocess`.
+
+### 3. Cross-Platform Cloud Deployment (Docker + Vercel + Supabase)
+A compiled C++ binary built on macOS (`arm64`) cannot run on cloud Linux servers (`x86_64`).
+* `backend/Dockerfile` builds a lightweight `python:3.12-slim` image, installs `g++`, compiles `solver.cpp` natively for Linux during deployment, and launches `uvicorn`.
+* Environment-aware routing (`VITE_API_URL` on Vercel and `FRONTEND_URL` CORS allowlisting on Render) keeps local development (`127.0.0.1:8000` / `localhost:5173`) and live cloud production completely seamless.
+
+---
+
+## Features
+
+* **User Accounts & Groups:** Sign up, sign in, create groups (e.g., *Trip*, *Hostel*, *Dinner*), and manage group members.
+* **Full Expense CRUD:** Add new bills, **edit** past expenses if someone made a typo, or **delete** them—balances recalculate instantly.
+* **Interactive SVG Debt Graph:** Visual node-and-arrow diagram showing simplified money flow across the group.
+* **Mobile-Responsive Design:** Clean dark ledger UI designed to work comfortably on phones and desktops alike.
+* **Automated Test Suite:** `pytest` suite covering ledger invariants, zero-drift remainder distribution, and C++ solver edge cases.
+
+---
+
+## Running Locally on Your Machine
+
+### Prerequisites
+* Python 3.12+, Node.js 18+, and `g++` (supporting C++20)
+* A Supabase project with your database tables configured
+
+### 1. Clone the Repository
+```bash
+git clone [https://github.com/akshanshj-2112/Expense-Splitter.git](https://github.com/akshanshj-2112/Expense-Splitter.git)
+cd Expense-Splitter
+```
+
+### 2. Start the Backend (`FastAPI + C++20 Solver`)
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# Compile the C++20 debt solver locally
+g++ -O3 -std=c++20 solver.cpp -o solver
+
+# Create backend/.env with your Supabase credentials:
+# SUPABASE_URL=your_supabase_project_url
+# SUPABASE_KEY=your_supabase_service_role_key
+
+uvicorn main:app --reload
+```
+The API will run at `http://127.0.0.1:8000`.
+
+### 3. Run the Automated Test Suite
+```bash
+cd backend
+pytest -v
+```
+
+### 4. Start the Frontend (`React + Vite`)
+Open a second terminal:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173` in your browser.
+
+---
+
+## Roadmap
+
+- [x] **Week 1–2:** Core authentication, group management, Supabase integration, and React UI foundation
+- [x] **Week 3:** Full Expense Edit/Delete CRUD, zero-drift integer paise ledger, C++20 Bitmask DP solver, interactive SVG Debt Graph, `pytest` suite, and mobile-responsive layout
+- [x] **Cloud Deployment:** Live production deployment across Vercel (frontend), Render + Docker (backend + C++20 binary), and Supabase (database)
