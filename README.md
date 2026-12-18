@@ -290,3 +290,7 @@ Every push to `main` triggers automated deployments across both cloud tiers:
   * **Root Directory:** `frontend`
   * **Build Pipeline:** Vite compiles and minifies the React SPA and deploys it to Vercel's Edge CDN.
   * **Environment Variables:** `VITE_API_URL=https://expense-splitter-4678.onrender.com`.
+
+  Links: https://dashboard.render.com/web/srv-dch830bl550s739ce570/deploys/dep-dch881hksfps738rgtfg?r=2026-12-16%4012%3A27%3A54%7E2026-12-16%4012%3A30%3A18
+  https://expense-splitter-4678.onrender.com/
+  

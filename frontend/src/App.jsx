@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import SplashScreen from "./components/SplashScreen";
 import ExpenseSection from "./components/ExpenseSection";
 import BalancesAndGraph from "./components/BalancesAndGraph";
 import { getMemberColor, getSmartInitials } from "./utils/memberStyle";
@@ -6,6 +7,25 @@ import { getMemberColor, getSmartInitials } from "./utils/memberStyle";
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+
+
+  const handleSplashFinish = useCallback(() => {
+    sessionStorage.setItem("splashSeen", "true");
+    setShowSplash(false);
+  }, []);
+
+  const [theme, setTheme] = useState(() => {
+    return localStorage.getItem("expense_splitter_theme") || "dark";
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("light-theme", theme === "light");
+    localStorage.setItem("expense_splitter_theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
+
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem("expense_splitter_user");
     return saved ? JSON.parse(saved) : null;
@@ -161,10 +181,24 @@ export default function App() {
     }
   }
 
-  // --- Logged Out View (Login / Signup) ---
+  const themeButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+      className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[#322B24] bg-[#1F1A17] hover:border-[#C9A96E]/50 text-[#D4C9BC] transition cursor-pointer"
+    >
+      {theme === "dark" ? "☀ Light" : "☾ Dark"}
+    </button>
+  );
+
+  let content;
+
   if (!user) {
-    return (
-      <div className="min-h-screen bg-[#13100E] text-[#F3ECE1] flex items-center justify-center p-4">
+    // --- Logged Out View (Login / Signup) ---
+    content = (
+      <div className="min-h-screen bg-[#13100E] text-[#F3ECE1] flex items-center justify-center p-4 relative">
+        <div className="fixed top-4 right-4">{themeButton}</div>
         <div className="w-full max-w-md bg-[#1C1815] border border-[#2E2721] rounded-2xl p-8 shadow-2xl">
           <div className="mb-7">
             <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#C9A96E]">
@@ -252,11 +286,9 @@ export default function App() {
         </div>
       </div>
     );
-  }
-
-  // --- Wide 2-Column Group Workspace View ---
-  if (selectedGroup) {
-    return (
+  } else if (selectedGroup) {
+    // --- Wide 2-Column Group Workspace View ---
+    content = (
       <div className="min-h-screen bg-[#13100E] text-[#F3ECE1]">
         {/* Warm Top Navigation Bar */}
         <header className="bg-[#181411]/95 backdrop-blur border-b border-[#2B241E] sticky top-0 z-20">
@@ -280,10 +312,11 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span className="hidden sm:inline text-xs text-[#9E9386]">
+            <div className="flex items-center gap-2.5">
+              <span className="hidden sm:inline text-xs text-[#9E9386] mr-1">
                 {user.name}
               </span>
+              {themeButton}
               <button
                 onClick={handleLogout}
                 className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[#322B24] hover:border-[#C9A96E]/40 text-[#B5A99B] hover:text-[#F3ECE1] transition cursor-pointer"
@@ -388,88 +421,98 @@ export default function App() {
         </main>
       </div>
     );
+  } else {
+    // --- Logged In Dashboard (Groups List) ---
+    content = (
+      <div className="min-h-screen bg-[#13100E] text-[#F3ECE1]">
+        <header className="bg-[#181411] border-b border-[#2B241E]">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <div>
+              <h1 className="text-xl font-serif tracking-tight text-[#F7F1E8]">
+                Expense Splitter
+              </h1>
+              <p className="text-xs text-[#8A7F73]">
+                {user.name} · {user.email}
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              {themeButton}
+              <button
+                onClick={handleLogout}
+                className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[#322B24] hover:border-[#C9A96E]/40 text-[#B5A99B] hover:text-[#F3ECE1] transition cursor-pointer"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
+          {/* Create Group Card */}
+          <div className="bg-[#1C1815] border border-[#2E2721] rounded-2xl p-6 mb-8">
+            <label className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-[#C9A96E] mb-3">
+              Create New Group
+            </label>
+            <form onSubmit={handleCreateGroup} className="flex gap-2.5">
+              <input
+                type="text"
+                placeholder="e.g., Rishikesh Trip, Wing Canteen, Flat 402"
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#14110F] border border-[#322B24] text-sm text-[#F3ECE1] placeholder:text-[#6B6157] focus:outline-none focus:border-[#C9A96E] transition"
+              />
+              <button
+                type="submit"
+                disabled={creatingGroup}
+                className="px-5 py-2.5 rounded-lg bg-[#C9A96E] hover:bg-[#D7BA82] disabled:opacity-50 text-[#14110F] text-sm font-semibold transition cursor-pointer"
+              >
+                {creatingGroup ? "Creating..." : "Create"}
+              </button>
+            </form>
+          </div>
+
+          {/* Groups List */}
+          <div className="flex items-center justify-between mb-3 px-1">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8A7F73]">
+              Your Groups
+            </h2>
+            <span className="text-xs text-[#6B6157]">{groups.length} total</span>
+          </div>
+
+          {groups.length === 0 ? (
+            <div className="p-10 rounded-2xl bg-[#1C1815] border border-dashed border-[#322B24] text-center text-[#8A7F73] text-sm">
+              No groups yet. Create your first group above to get started.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {groups.map((g) => (
+                <button
+                  key={g.id}
+                  onClick={() => setSelectedGroup(g)}
+                  className="w-full text-left px-5 py-4 rounded-xl bg-[#1C1815] border border-[#2E2721] hover:border-[#C9A96E]/55 transition flex items-center justify-between cursor-pointer group"
+                >
+                  <div>
+                    <span className="font-serif text-lg text-[#F7F1E8]">{g.name}</span>
+                    <p className="text-[11px] text-[#7D7267] font-mono mt-0.5">
+                      #{g.id.slice(0, 8)}
+                    </p>
+                  </div>
+                  <span className="text-xs font-medium text-[#9E9386] group-hover:text-[#C9A96E] transition">
+                    Open workspace →
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </main>
+      </div>
+    );
   }
 
-  // --- Logged In Dashboard (Groups List) ---
   return (
-    <div className="min-h-screen bg-[#13100E] text-[#F3ECE1]">
-      <header className="bg-[#181411] border-b border-[#2B241E]">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-serif tracking-tight text-[#F7F1E8]">
-              Expense Splitter
-            </h1>
-            <p className="text-xs text-[#8A7F73]">
-              {user.name} · {user.email}
-            </p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[#322B24] hover:border-[#C9A96E]/40 text-[#B5A99B] hover:text-[#F3ECE1] transition cursor-pointer"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-        {/* Create Group Card */}
-        <div className="bg-[#1C1815] border border-[#2E2721] rounded-2xl p-6 mb-8">
-          <label className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-[#C9A96E] mb-3">
-            Create New Group
-          </label>
-          <form onSubmit={handleCreateGroup} className="flex gap-2.5">
-            <input
-              type="text"
-              placeholder="e.g., Rishikesh Trip, Wing Canteen, Flat 402"
-              value={groupName}
-              onChange={(e) => setGroupName(e.target.value)}
-              className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#14110F] border border-[#322B24] text-sm text-[#F3ECE1] placeholder:text-[#6B6157] focus:outline-none focus:border-[#C9A96E] transition"
-            />
-            <button
-              type="submit"
-              disabled={creatingGroup}
-              className="px-5 py-2.5 rounded-lg bg-[#C9A96E] hover:bg-[#D7BA82] disabled:opacity-50 text-[#14110F] text-sm font-semibold transition cursor-pointer"
-            >
-              {creatingGroup ? "Creating..." : "Create"}
-            </button>
-          </form>
-        </div>
-
-        {/* Groups List */}
-        <div className="flex items-center justify-between mb-3 px-1">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8A7F73]">
-            Your Groups
-          </h2>
-          <span className="text-xs text-[#6B6157]">{groups.length} total</span>
-        </div>
-
-        {groups.length === 0 ? (
-          <div className="p-10 rounded-2xl bg-[#1C1815] border border-dashed border-[#322B24] text-center text-[#8A7F73] text-sm">
-            No groups yet. Create your first group above to get started.
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {groups.map((g) => (
-              <button
-                key={g.id}
-                onClick={() => setSelectedGroup(g)}
-                className="w-full text-left px-5 py-4 rounded-xl bg-[#1C1815] border border-[#2E2721] hover:border-[#C9A96E]/55 transition flex items-center justify-between cursor-pointer group"
-              >
-                <div>
-                  <span className="font-serif text-lg text-[#F7F1E8]">{g.name}</span>
-                  <p className="text-[11px] text-[#7D7267] font-mono mt-0.5">
-                    #{g.id.slice(0, 8)}
-                  </p>
-                </div>
-                <span className="text-xs font-medium text-[#9E9386] group-hover:text-[#C9A96E] transition">
-                  Open workspace →
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </main>
-    </div>
+    <>
+      {showSplash && <SplashScreen onFinish={handleSplashFinish} theme={theme} />}
+      {content}
+    </>
   );
 }
